@@ -1,0 +1,338 @@
+#Configuración de un proyecto reproducible en RStudio con GitHub
+
+=====================================================================
+#Paso 1: Crear cuenta en GitHub (si no existe)
+1. Ir a https://github.com
+2. Hacer clic en "Sign up"
+3. Completar: usuario, email, contraseña
+4. Verificar email
+5. Configurar perfil (foto, bio, links)
+=====================================================
+#Paso 2: Crear un repositorio en GitHub
+1. Hacer clic en "+" → "New repository"
+2. Nombre: "analisis-salud-reproducible"
+3. Descripción: "Análisis estadístico reproducible para el curso de Sistematización"
+4. Público (o privado según necesidad)
+5. Inicializar con README.md
+6. Agregar .gitignore (seleccionar R)
+7. Agregar licencia (MIT o CC-BY)
+8. Crear repositorio
+===========================================================
+#Paso 3: Clonar el repositorio en RStudio
+
+# En RStudio:
+# File → New Project → Version Control → Git
+# Repository URL: https://github.com/tu-usuario/analisis-salud-reproducible.git
+# Directory: ~/Documents/analisis-salud-reproducible
+
+==================================================================
+#Paso 4: Crear scripts de análisis (ejemplo con datos simulados)
+ # scripts/00_config.R:
+# ============================================
+# 00_config.R - Configuración del proyecto
+# ============================================
+# Autor: [Nombre del estudiante]
+# Fecha: 2026-05-24
+# Descripción: Carga de paquetes y configuración del entorno
+# ============================================
+
+# Cargar paquetes necesarios
+library(tidyverse)
+library(ggplot2)
+library(dplyr)
+library(lubridate)
+
+# Configurar rutas
+project_root <- here::here()
+data_raw_path <- file.path(project_root, "data", "raw")
+data_processed_path <- file.path(project_root, "data", "processed")
+outputs_figures_path <- file.path(project_root, "outputs", "figures")
+outputs_tables_path <- file.path(project_root, "outputs", "tables")
+
+# Verificar carpetas
+dir.create(data_raw_path, recursive = TRUE, showWarnings = FALSE)
+dir.create(data_processed_path, recursive = TRUE, showWarnings = FALSE)
+dir.create(outputs_figures_path, recursive = TRUE, showWarnings = FALSE)
+dir.create(outputs_tables_path, recursive = TRUE, showWarnings = FALSE)
+
+# Registrar información del sistema
+sink(file.path(project_root, "session_info.txt"))
+sessionInfo()
+sink()
+
+cat("✅ Configuración completada.\n")
+
+======================================================================================
+#scripts/01_simular_datos.R:
+# ============================================
+# 01_simular_datos.R - Generación de datos simulados
+# ============================================
+# Autor: [Nombre del estudiante]
+# Fecha: 2026-05-24
+# Descripción: Simula datos de pacientes para el análisis
+# ============================================
+
+# Cargar configuración
+source("scripts/00_config.R")
+
+# Semilla para reproducibilidad
+set.seed(2026)
+
+# Simular datos de 200 pacientes
+n_pacientes <- 200
+
+datos <- data.frame(
+  id = 1:n_pacientes,
+  edad = round(rnorm(n_pacientes, mean = 55, sd = 12)),
+  sexo = factor(sample(c("Hombre", "Mujer"), n_pacientes, replace = TRUE)),
+  imc = round(rnorm(n_pacientes, mean = 27, sd = 4), 1),
+  pas = round(rnorm(n_pacientes, mean = 135, sd = 15)),
+  colesterol = round(rnorm(n_pacientes, mean = 200, sd = 35)),
+  fumador = factor(sample(c("Sí", "No"), n_pacientes, replace = TRUE, prob = c(0.3, 0.7)))
+)
+
+# Introducir algunos valores faltantes (10-15%)
+set.seed(789)
+datos$imc[sample(1:n_pacientes, 20)] <- NA
+datos$colesterol[sample(1:n_pacientes, 25)] <- NA
+
+# Guardar datos brutos
+write.csv(datos, file.path(data_raw_path, "datos_pacientes_raw.csv"), row.names = FALSE)
+
+cat("✅ Datos simulados guardados en data/raw/datos_pacientes_raw.csv\n")
+
+=========================================================================================
+#scripts/02_limpieza.R:
+# ============================================
+# 02_limpieza.R - Limpieza y preprocesamiento
+# ============================================
+# Autor: [Nombre del estudiante]
+# Fecha: 2026-05-24
+# Descripción: Limpieza de datos, manejo de valores perdidos
+# ============================================
+
+source("scripts/00_config.R")
+
+# Cargar datos brutos
+datos_raw <- read.csv(file.path(data_raw_path, "datos_pacientes_raw.csv"))
+
+# Exploración inicial
+cat("🔍 Resumen de datos brutos:\n")
+summary(datos_raw)
+
+# Eliminar pacientes con edad < 18 o > 100 (valores atípicos)
+datos_limpios <- datos_raw %>%
+  filter(edad >= 18 & edad <= 100) %>%
+  # Recodificar variables
+  mutate(
+    sexo = factor(sexo),
+    fumador = factor(fumador),
+    categoria_imc = case_when(
+      imc < 18.5 ~ "Bajo peso",
+      imc >= 18.5 & imc < 25 ~ "Normal",
+      imc >= 25 & imc < 30 ~ "Sobrepeso",
+      imc >= 30 ~ "Obesidad"
+    ),
+    categoria_imc = factor(categoria_imc, 
+                          levels = c("Bajo peso", "Normal", "Sobrepeso", "Obesidad"))
+  )
+
+# Guardar datos procesados
+write.csv(datos_limpios, file.path(data_processed_path, "datos_pacientes_limpios.csv"), 
+          row.names = FALSE)
+
+cat("✅ Datos limpios guardados en data/processed/datos_pacientes_limpios.csv\n")
+cat("📊 Pacientes procesados:", nrow(datos_limpios), "\n")
+===============================================================================
+#scripts/03_analisis_descriptivo.R:
+# ============================================
+# 03_analisis_descriptivo.R - Análisis descriptivo
+# ============================================
+# Autor: [Nombre del estudiante]
+# Fecha: 2026-05-24
+# Descripción: Estadísticas descriptivas y visualizaciones
+# ============================================
+
+source("scripts/00_config.R")
+
+# Cargar datos limpios
+datos <- read.csv(file.path(data_processed_path, "datos_pacientes_limpios.csv"))
+
+# 1. Tabla de resumen numérico
+tabla_resumen <- datos %>%
+  summarise(
+    n = n(),
+    edad_mean = mean(edad, na.rm = TRUE),
+    edad_sd = sd(edad, na.rm = TRUE),
+    imc_mean = mean(imc, na.rm = TRUE),
+    imc_sd = sd(imc, na.rm = TRUE),
+    pas_mean = mean(pas, na.rm = TRUE),
+    pas_sd = sd(pas, na.rm = TRUE),
+    colesterol_mean = mean(colesterol, na.rm = TRUE),
+    colesterol_sd = sd(colesterol, na.rm = TRUE)
+  )
+
+# Guardar tabla
+write.csv(tabla_resumen, file.path(outputs_tables_path, "tabla_resumen.csv"), 
+          row.names = FALSE)
+
+# 2. Tabla de frecuencias para variables categóricas
+tabla_sexo <- table(datos$sexo)
+tabla_fumador <- table(datos$fumador)
+tabla_imc_cat <- table(datos$categoria_imc)
+
+# 3. Gráficos
+# Histograma de edad
+p1 <- ggplot(datos, aes(x = edad)) +
+  geom_histogram(binwidth = 5, fill = "steelblue", color = "white") +
+  labs(title = "Distribución de edad", x = "Edad (años)", y = "Frecuencia") +
+  theme_minimal()
+
+ggsave(file.path(outputs_figures_path, "histograma_edad.png"), p1, width = 8, height = 6)
+
+# Boxplot de PAS por sexo
+p2 <- ggplot(datos, aes(x = sexo, y = pas, fill = sexo)) +
+  geom_boxplot() +
+  labs(title = "Presión arterial sistólica por sexo", 
+       x = "Sexo", y = "PAS (mmHg)") +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+ggsave(file.path(outputs_figures_path, "boxplot_pas_sexo.png"), p2, width = 8, height = 6)
+
+# Relación IMC vs Colesterol
+p3 <- ggplot(datos, aes(x = imc, y = colesterol, color = fumador)) +
+  geom_point(alpha = 0.6) +
+  geom_smooth(method = "lm", se = TRUE) +
+  labs(title = "Relación IMC-Colesterol por tabaquismo",
+       x = "IMC (kg/m²)", y = "Colesterol (mg/dL)") +
+  theme_minimal()
+
+ggsave(file.path(outputs_figures_path, "scatter_imc_colesterol.png"), p3, width = 10, height = 6)
+
+cat("✅ Análisis descriptivo completado.\n")
+cat("📊 Tablas guardadas en outputs/tables/\n")
+cat("📈 Figuras guardadas en outputs/figures/\n")
+
+=========================================================================================
+#scripts/04_modelos.R:
+# ============================================
+# 04_modelos.R - Modelos estadísticos
+# ============================================
+# Autor: [Nombre del estudiante]
+# Fecha: 2026-05-24
+# Descripción: Regresión lineal múltiple
+# ============================================
+
+source("scripts/00_config.R")
+
+# Cargar datos limpios
+datos <- read.csv(file.path(data_processed_path, "datos_pacientes_limpios.csv"))
+
+# Modelo de regresión lineal: colesterol ~ imc + edad + sexo + pas + fumador
+modelo <- lm(colesterol ~ imc + edad + sexo + pas + fumador, data = datos)
+
+# Resumen del modelo
+resumen_modelo <- summary(modelo)
+
+# Guardar coeficientes
+coeficientes <- data.frame(
+  variable = rownames(coef(resumen_modelo)),
+  estimate = coef(resumen_modelo)[,1],
+  std_error = coef(resumen_modelo)[,2],
+  t_value = coef(resumen_modelo)[,3],
+  p_value = coef(resumen_modelo)[,4]
+)
+
+write.csv(coeficientes, 
+          file.path(outputs_tables_path, "coeficientes_regresion.csv"), 
+          row.names = FALSE)
+
+# Guardar diagnóstico del modelo
+sink(file.path(outputs_tables_path, "diagnostico_modelo.txt"))
+cat("=== MODELO DE REGRESIÓN LINEAL ===\n\n")
+print(resumen_modelo)
+cat("\n=== ANOVA ===\n")
+print(anova(modelo))
+sink()
+
+# Gráficos de diagnóstico
+png(file.path(outputs_figures_path, "diagnostico_modelo.png"), 
+    width = 1200, height = 1000, res = 150)
+par(mfrow = c(2, 2))
+plot(modelo)
+dev.off()
+
+cat("✅ Modelo ajustado y guardado.\n")
+==============================================================
+scripts/05_reporte.Rmd:
+---
+title: "Análisis de Factores Asociados al Colesterol en Pacientes Hipertensos"
+author: "[Nombre del estudiante]"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    theme: flatly
+  pdf_document:
+    toc: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+source("scripts/00_config.R")
+
+========================================================
+#Paso 6: Actualizar README.md
+# Análisis de Factores Asociados al Colesterol en Pacientes Hipertensos
+
+## Descripción
+
+Este repositorio contiene un análisis estadístico reproducible de los factores asociados al colesterol en pacientes hipertensos.
+
+## Estructura del proyecto
+======================================================
+
+## Requisitos
+
+- R (>= 4.0)
+- RStudio
+- Paquetes: tidyverse, ggplot2, dplyr, here, knitr, rmarkdown
+
+## Instrucciones de ejecución
+
+1. Clonar el repositorio
+2. Abrir el proyecto en RStudio
+3. Ejecutar los scripts en orden numérico:
+   - `scripts/00_config.R`
+   - `scripts/01_simular_datos.R`
+   - `scripts/02_limpieza.R`
+   - `scripts/03_analisis_descriptivo.R`
+   - `scripts/04_modelos.R`
+4. Renderizar `scripts/05_reporte.Rmd`
+
+## Autores
+
+- [Nombre del estudiante]
+
+## Licencia
+
+MIT
+
+## DOI
+
+[Agregar DOI una vez publicado]
+=================================================================
+#Paso 7: Commit final
+
+git add README.md
+git commit -m "Actualizar README con documentación completa"
+git push origin main
+
+
+
+
+
+
+
